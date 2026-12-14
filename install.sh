@@ -190,16 +190,38 @@ log_info "Input method configured."
 log_info "[8/8] Restarting ibus-daemon..."
 SUDO_UID="$(id -u "$SUDO_USER" 2>/dev/null || id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$SUDO_UID/bus"
+export XDG_RUNTIME_DIR="/run/user/$SUDO_UID"
 # IBus caches each component's `<engine> --xml` output in the registry file and
 # only re-runs it when the cache is gone. Delete it, otherwise the previously
 # cached (empty) engine list is reused and libpinyin never appears.
 rm -f "$SUDO_USER_HOME/.cache/ibus/bus/registry" 2>/dev/null || true
-sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-    ibus exit 2>/dev/null || true
-sleep 2
-sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-    nohup ibus-daemon -drx > /dev/null 2>&1 &
-sleep 4
+
+run_as_user() {
+    if [ -n "$SUDO_USER" ]; then
+        sudo -u "$SUDO_USER" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+            DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" "$@"
+    else
+        env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" \
+            DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" "$@"
+    fi
+}
+
+# On GNOME/KDE ibus is owned by a systemd user unit. Restarting that unit stops
+# its whole cgroup; a plain `ibus exit` + manual daemon can leave the old daemon
+# alive holding org.freedesktop.IBus, and then the freshly started daemon never
+# becomes the active one -> input method stays broken.
+IBUS_UNIT=$(run_as_user systemctl --user list-units --all --plain --no-legend \
+    'org.freedesktop.IBus.session.*' 2>/dev/null | awk '$2=="loaded"{print $1; exit}' || true)
+if [ -n "$IBUS_UNIT" ]; then
+    log_info "Restarting $IBUS_UNIT ..."
+    run_as_user systemctl --user restart "$IBUS_UNIT" || true
+    sleep 4
+else
+    run_as_user ibus exit 2>/dev/null || true
+    sleep 2
+    run_as_user nohup ibus-daemon -drx > /dev/null 2>&1 &
+    sleep 4
+fi
 if pgrep -f "ibus-engine-libpinyin" > /dev/null; then
     log_info "ibus-engine-libpinyin-voice is running."
 else
