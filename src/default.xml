@@ -10,14 +10,14 @@
 	Peng Huang &lt;shawn.p.huang@gmail.com&gt;
 	BYVoid &lt;byvoid1@gmail.com&gt;
 	</author>
-	<icon>/usr/local/share/ibus-libpinyin/icons/ibus-pinyin.svg</icon>
+	<icon>/usr/share/ibus-libpinyin/icons/ibus-pinyin.svg</icon>
 	<layout>default</layout>
 	<longname>Intelligent Pinyin</longname>
 	<description>Intelligent Pinyin input method</description>
 	<rank>99</rank>
 	<symbol>&#x62FC;</symbol>
 	<icon_prop_key>InputMode</icon_prop_key>
-	<setup>/usr/local/libexec/ibus-setup-libpinyin libpinyin</setup>
+	<setup>/usr/libexec/ibus-setup-libpinyin libpinyin</setup>
 	<version>1.16.6</version>
 	<textdomain>ibus-libpinyin</textdomain>
   </engine>
@@ -30,14 +30,14 @@
 	Peng Huang &lt;shawn.p.huang@gmail.com&gt;
 	BYVoid &lt;byvoid1@gmail.com&gt;
 	</author>
-	<icon>/usr/local/share/ibus-libpinyin/icons/ibus-bopomofo.svg</icon>
+	<icon>/usr/share/ibus-libpinyin/icons/ibus-bopomofo.svg</icon>
 	<layout>default</layout>
 	<longname>Bopomofo</longname>
 	<description>Bopomofo input method</description>
 	<rank>98</rank>
 	<symbol>&#x3109;</symbol>
 	<icon_prop_key>InputMode</icon_prop_key>
-	<setup>/usr/local/libexec/ibus-setup-libpinyin libbopomofo</setup>
+	<setup>/usr/libexec/ibus-setup-libpinyin libbopomofo</setup>
 	<version>1.16.6</version>
 	<textdomain>ibus-libpinyin</textdomain>
   </engine>

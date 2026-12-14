@@ -1,5 +1,6 @@
 #!/bin/bash
 set -e
+set -o pipefail   # make sure `apt-get ... | tail -3` failures are not masked
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -26,7 +27,13 @@ PUNC_MODEL_FILES=("model_quant.onnx" "tokens.json")
 
 BUILD_DEPS="build-essential autoconf automake libtool pkg-config gettext"
 RUNTIME_DEPS="libonnxruntime1.23 libpulse0 libibus-1.0-0 libsqlite3-0 libpinyin15 libopencc1.1 libnotify4"
-BUILD_LIBS="libibus-1.0-dev libsqlite3-dev libpinyin-dev libopencc-dev libpulse-dev libonnxruntime-dev libnotify-dev"
+# libpinyin dev package is versioned on newer releases (libpinyin15-dev), plain on older ones
+if apt-cache show libpinyin-dev 2>/dev/null | grep -q '^Package:'; then
+    LIBPINYIN_DEV="libpinyin-dev"
+else
+    LIBPINYIN_DEV="libpinyin15-dev"
+fi
+BUILD_LIBS="libibus-1.0-dev libsqlite3-dev $LIBPINYIN_DEV libopencc-dev libpulse-dev libonnxruntime-dev libnotify-dev"
 OPTIONAL_DEPS="libboost-all-dev"
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -75,9 +82,22 @@ if [ -f "configure" ]; then
 else
     autoreconf -fi 2>&1 || { log_error "autoreconf failed"; exit 1; }
 fi
-./configure --enable-onnxruntime 2>&1 || { log_error "configure failed"; exit 1; }
+# --prefix=/usr is REQUIRED: PKGDATADIR/LIBEXECDIR/LOCALEDIR are baked into the
+# binary. With the default /usr/local prefix the engine looks for
+# /usr/local/share/ibus-libpinyin/default.xml, which does not exist, so
+# `ibus-engine-libpinyin --xml` prints nothing and IBus registers the component
+# with zero engines (the input method then cannot be added).
+./configure --prefix=/usr --enable-onnxruntime 2>&1 || { log_error "configure failed"; exit 1; }
 make -j"$(nproc)" 2>&1 || { log_error "make failed"; exit 1; }
 log_info "Build successful."
+
+# data files come from the stock ibus-libpinyin package; validate them upfront
+for f in /usr/share/ibus/component/libpinyin.xml /usr/share/ibus-libpinyin/default.xml; do
+    if [ ! -f "$f" ]; then
+        log_error "Missing $f — install the stock package first: sudo apt install ibus-libpinyin"
+        exit 1
+    fi
+done
 
 log_info "[4/8] Stopping ibus processes..."
 pkill -9 -f "ibus-engine-libpinyin" 2>/dev/null || true
@@ -159,7 +179,7 @@ log_info "Punctuation model ready."
 
 log_info "[7/8] Configuring as default input method..."
 im-config -n ibus > /dev/null 2>&1 || true
-SUDO_UID="$(id -u "$SUDO_USER")"
+SUDO_UID="$(id -u "$SUDO_USER" 2>/dev/null || id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$SUDO_UID/bus"
 sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
     gsettings set org.freedesktop.ibus.general engines-order "['libpinyin']" > /dev/null 2>&1 || true
@@ -168,16 +188,18 @@ sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
 log_info "Input method configured."
 
 log_info "[8/8] Restarting ibus-daemon..."
-SUDO_UID="$(id -u "$SUDO_USER")"
+SUDO_UID="$(id -u "$SUDO_USER" 2>/dev/null || id -u)"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$SUDO_UID/bus"
-if pgrep -x ibus-daemon > /dev/null; then
-    sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-        ibus exit 2>/dev/null || true
-    sleep 2
-    sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
-        nohup ibus-daemon -drx > /dev/null 2>&1 &
-    sleep 4
-fi
+# IBus caches each component's `<engine> --xml` output in the registry file and
+# only re-runs it when the cache is gone. Delete it, otherwise the previously
+# cached (empty) engine list is reused and libpinyin never appears.
+rm -f "$SUDO_USER_HOME/.cache/ibus/bus/registry" 2>/dev/null || true
+sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+    ibus exit 2>/dev/null || true
+sleep 2
+sudo -u "$SUDO_USER" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+    nohup ibus-daemon -drx > /dev/null 2>&1 &
+sleep 4
 if pgrep -f "ibus-engine-libpinyin" > /dev/null; then
     log_info "ibus-engine-libpinyin-voice is running."
 else
